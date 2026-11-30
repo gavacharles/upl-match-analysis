@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UPL Match Analysis</title>
+<meta name="description" content="Match analysis of three Uganda Premier League games, built automatically from the TV broadcast: momentum, territory, defensive lines, average positions and a top-down tracking replay.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+  <div><h1><span>⚽</span>UPL Match Analysis</h1><div class="sub">Uganda Premier League 2026/27 · built automatically from the TV broadcast</div></div>
+  <nav><a href="#matches">Matches</a><a href="#about">How it was made</a></nav>
+</div></header>
+
+<main class="wrap">
+  <div id="matches" class="cards"></div>
+  <section class="card"><h2>Three matches at a glance</h2>
+    <p class="lead">The same measurements for every match. Home team listed first.</p>
+    <div class="scroll"><table class="cmp" id="compare"></table></div>
+  </section>
+  <div id="match"></div>
+
+  <section class="card about" id="about">
+    <h2>How it was made</h2>
+    <p class="lead">One TV camera, open-source software and a laptop. No GPS vests, no extra cameras, no tracking company.</p>
+    <ol>
+      <li><b>Video.</b> The full TV broadcast of each match: one main camera that pans and zooms, plus close-ups, replays and graphics.</li>
+      <li><b>Players.</b> Twice per second an open-source detector (RT-DETR) finds every person in the picture. Close-ups and replays are recognised and skipped.</li>
+      <li><b>Pitch position in metres.</b> Pitch lines in the picture are matched to the real pitch, measured from satellite images, so each player's feet become pitch coordinates.</li>
+      <li><b>Teams.</b> Each player is assigned to a team or the referees by shirt colour, then followed from frame to frame.</li>
+      <li><b>Clock, half-time and goals</b> are read from the on-screen score graphic with text recognition.</li>
+      <li><b>Where the play was.</b> The TV camera follows the ball, so the point it aims at is used as a stand-in for the ball.</li>
+      <li><b>Correcting for the camera.</b> The camera usually shows only about 6 of a team's 10 outfield players. Team length, width, line height and average positions are corrected for the players off screen. The correction was tested on complete tracking data from professional matches (Metrica Sports), viewed through the real camera views from these broadcasts.</li>
+    </ol>
+    <h3>What was checked</h3>
+    <ul>
+      <li>Player positions on the pitch: median error <b>0.8 m</b> on frames held out for testing (Vipers v BUL).</li>
+      <li>Team labels: <b>36 of 36</b> randomly sampled players right (Vipers v BUL).</li>
+      <li>Team length and width over a half: within about <b>2 m and 1 m</b> after correction. Without correction, measuring only the players in view makes a team look 9 m shorter and 6 m narrower.</li>
+      <li>Average positions: median error <b>3.3 m</b>.</li>
+      <li>Clock, half-time and goals read automatically matched the values read by hand for Vipers v BUL.</li>
+    </ul>
+    <h3>Limitations</h3>
+    <ul>
+      <li><b>Three matches.</b> The pages describe these matches only, not Ugandan football in general.</li>
+      <li><b>Only what the camera shows.</b> Players outside the TV picture are not tracked; the replay shows only the part of the pitch on screen. Team shape and positions are corrected for this; individual moments are not.</li>
+      <li><b>No ball tracking.</b> The ball is only a few pixels wide in wide shots. "Where the play was" uses the camera's aim, which follows the ball closely but not exactly; the exact offset was not measured.</li>
+      <li><b>No player names.</b> Automatic shirt-number reading got 1 of 28 names right at this video quality, so positions are places in the team shape, not named players.</li>
+      <li><b>Shots for one match only.</b> Shots for Vipers v BUL were tagged by hand. Automatic shot detection was not reliable enough, so the other two matches have no shot data. Passes, possession and expected goals (xG) are not available.</li>
+      <li><b>Team labels unchecked for two matches.</b> For KCCA v Maroons and Police v KCCA the team labels were not checked by hand. Goalkeepers are not separated, and some players in heavy shadow have no team label.</li>
+      <li><b>Less data for Police v KCCA.</b> The camera picture could be matched to the pitch in 36% of frames, against 60–64% for the other matches.</li>
+      <li><b>Correction from European data.</b> The correction for the camera view was tested on European professional matches, not on Ugandan ones.</li>
+      <li><b>Goals timed to about ±10 s</b> from the score graphic; scorers are not identified.</li>
+    </ul>
+    <h3>Credits</h3>
+    <p>Footage: Uganda Premier League TV broadcasts. This site shows only data derived from them: no video, no images of people, no names. Validation data: Metrica Sports sample tracking data. Software: RT-DETR, PnLCalib, Apple Vision, Python. Built November 2026.</p>
+  </section>
+</main>
+<footer class="wrap">Research prototype. Everything above was measured from TV footage by software and carries the uncertainties listed under "How it was made".</footer>
+<div id="tip"></div>
+<script src="app.js"></script>
+</body>
+</html>
