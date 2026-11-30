@@ -16,6 +16,8 @@ const lum = (h) => { const [r, g, b] = rgb(h); return (0.299 * r + 0.587 * g + 0
 const ink = (h) => lum(h) < 0.62 ? h : `rgb(${rgb(h).map((c) => Math.round(c * 0.62)).join(",")})`;
 const textOn = (h) => (lum(h) > 0.55 ? TEXT : "#ffffff");
 let INK = {};
+const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const median = (a) => { const b = [...a].sort((x, y) => x - y), n = b.length; return n ? (n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2) : NaN; };
 
 function showTip(e, html) {
   tip.innerHTML = html;
@@ -63,13 +65,11 @@ let matches;
 async function init() {
   matches = await getJSON("data/matches.json");
   $("#matches").innerHTML = matches.map((m) => `
-    <button class="mcard" data-id="${m.id}">
-      <div class="meta">${esc(m.date)} · ${esc(m.venue)}</div>
-      <div class="line"><span style="color:${ink(m.teams.home.colour)}">${esc(m.teams.home.name)}</span>
-      <span class="sc">${m.score.home}–${m.score.away}</span>
-      <span style="color:${ink(m.teams.away.colour)}">${esc(m.teams.away.name)}</span></div>
+    <button class="pill" role="tab" data-id="${m.id}" title="${esc(m.teams.home.name)} v ${esc(m.teams.away.name)}, ${esc(m.date)}">
+      <span class="dot" style="background:${m.teams.home.colour}"></span>${esc(m.teams.home.short)}
+      <span class="sc">${m.score.home}–${m.score.away}</span>${esc(m.teams.away.short)}<span class="dot" style="background:${m.teams.away.colour}"></span>
     </button>`).join("");
-  $("#matches").querySelectorAll(".mcard").forEach((b) => b.addEventListener("click", () => select(b.dataset.id, true)));
+  $("#matches").querySelectorAll(".pill").forEach((b) => b.addEventListener("click", () => select(b.dataset.id, true)));
   const row = (lab, f) => `<tr><td>${lab}</td>${matches.map((m) => `<td>${f(m)}</td>`).join("")}</tr>`;
   const both = (m, h, a) => `<b style="color:${ink(m.teams.home.colour)}">${h}</b> · <b style="color:${ink(m.teams.away.colour)}">${a}</b>`;
   $("#compare").innerHTML = `<tr><th></th>${matches.map((m) => `<th>${esc(m.teams.home.short)} v ${esc(m.teams.away.short)}</th>`).join("")}</tr>` +
@@ -85,53 +85,121 @@ async function init() {
 let replayStop = null;
 async function select(id, scroll) {
   if (replayStop) replayStop();
+  if (flowStop) flowStop();
+  clearInterval(heatTimer);
+  if (shapeAnim) { cancelAnimationFrame(shapeAnim); shapeAnim = null; }
   history.replaceState(null, "", "#" + id);
-  document.querySelectorAll(".mcard").forEach((b) => b.classList.toggle("on", b.dataset.id === id));
+  document.querySelectorAll(".pill").forEach((b) => { b.classList.toggle("on", b.dataset.id === id); b.setAttribute("aria-selected", b.dataset.id === id); });
   const d = await getJSON(`data/${id}.json`);
   renderMatch(d);
-  if (scroll) $("#match").scrollIntoView({ behavior: "smooth" });
+  if (scroll) $("#m-top").scrollIntoView({ behavior: RM ? "auto" : "smooth" });
 }
 
 // ------------------------------------------------------------------ match page
+function statBars(d, col) {
+  const L = d.pitch[0], rows = [];
+  const add = (lab, h, a, fmt = (x) => x, note = "") => rows.push({ lab, h, a, fmt, note });
+  if (d.shots) {
+    const sh = (t) => d.shots.filter((x) => x.team === t), on = (t) => sh(t).filter((x) => x.outcome === "goal" || x.outcome.includes("saved")).length;
+    add("Shots", sh("home").length, sh("away").length);
+    add("Shots on target", on("home"), on("away"));
+  }
+  add("Play in the opponent's third", d.territory.match.home_final || 0, d.territory.match.away_final || 0, pct);
+  add("Times play reached the opponent's box", d.box_entries.home.length, d.box_entries.away.length);
+  const lh = (t) => median(d.line.filter((x) => x.team === t).map((x) => x.m));
+  add("Defensive line, m from own goal", lh("home"), lh("away"), (x) => `${Math.round(x)} m`);
+  add("Team length (outfield)", d.blocks.home.match.length, d.blocks.away.match.length, (x) => `${Math.round(x)} m`);
+  add("Team width (outfield)", d.blocks.home.match.width, d.blocks.away.match.width, (x) => `${Math.round(x)} m`);
+  return `<div class="statbars">${rows.map((r) => {
+    const tot = r.h + r.a || 1;
+    return `<div class="sb"><div class="top"><span class="val" style="color:${INK.home}">${r.fmt(r.h)}</span><span class="lab">${r.lab}</span>
+      <span class="val r" style="color:${INK.away}">${r.fmt(r.a)}</span></div>
+      <div class="bar"><span data-g="${r.h / tot}" style="flex-grow:0.5;background:${col.home}"></span><span data-g="${r.a / tot}" style="flex-grow:0.5;background:${col.away}"></span></div></div>`;
+  }).join("")}</div>`;
+}
+
+function insightIcon(f) {
+  const rules = [[/Final score|goalless/, "⚽"], [/shots/, "🥅"], [/territory/, "🗺️"], [/box/, "🎯"], [/defended deeper/, "🛡️"],
+    [/line/, "📉"], [/strongest spell/, "🔥"], [/sent off/, "🟥"]];
+  return (rules.find(([re]) => re.test(f)) || [null, "💡"])[1];
+}
+
+function growOnView() {
+  const io = new IntersectionObserver((es) => es.forEach((e) => {
+    if (!e.isIntersecting) return;
+    e.target.classList.add("in");
+    e.target.querySelectorAll("[data-g]").forEach((x) => (x.style.flexGrow = x.dataset.g));
+    io.unobserve(e.target);
+  }), { threshold: 0.25 });
+  document.querySelectorAll("#mom, .statbars").forEach((el) => io.observe(el));
+}
+
+let spy = null;
+function sectionNav(d) {
+  const secs = [["m-top", "Overview"], ["rep", "Replay"], ["mom-s", "Momentum"], ...(d.shots ? [["shots-s", "Shots"]] : []),
+    ["setup-s", "Set-up"], ["heat-s", "Where play was"], ["flow-s", "Flow"], ["line-s", "Defensive line"], ["tl-s", "Key moments"], ["data-s", "Data"]];
+  $("#secnav").innerHTML = secs.map(([id, lab]) => `<a href="#${id}" data-s="${id}">${lab}</a>`).join("");
+  $("#secnav").querySelectorAll("a").forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault(); document.getElementById(a.dataset.s).scrollIntoView({ behavior: RM ? "auto" : "smooth" });
+  }));
+  if (spy) spy.disconnect();
+  spy = new IntersectionObserver((es) => es.forEach((e) => {
+    if (e.isIntersecting) $("#secnav").querySelectorAll("a").forEach((a) => a.classList.toggle("on", a.dataset.s === e.target.id));
+  }), { rootMargin: "-130px 0px -65% 0px" });
+  secs.forEach(([id]) => { const el = document.getElementById(id); if (el) spy.observe(el); });
+}
+
 function renderMatch(d) {
   const T = d.teams, nm = { home: T.home.name, away: T.away.name }, col = { home: T.home.colour, away: T.away.colour };
   INK = { home: ink(col.home), away: ink(col.away) };
   const ev = [...d.goals.map((g) => `⚽ ${esc(nm[g.team])} ${g.minute}′`), ...d.reds.map((r) => `🟥 ${esc(nm[r.team])} ${r.minute}′`)];
   $("#match").innerHTML = `
-  <div class="scoreboard"><div class="comp">${esc(d.competition)} · ${esc(d.venue)} · ${esc(d.date)}</div>
-    <div class="row"><span class="team h" style="background:${col.home};color:${textOn(col.home)}">${esc(nm.home)}</span><span class="num">${d.score.home} – ${d.score.away}</span>
-    <span class="team a" style="background:${col.away};color:${textOn(col.away)}">${esc(nm.away)}</span></div><div class="events">${ev.join(" · ") || "No goals"}</div></div>
-  <section class="card"><h2>The match in brief</h2><p class="lead">Worded automatically from the measurements below.</p>
-    <ul class="find">${d.findings.map((f) => `<li>${esc(f)}</li>`).join("")}</ul></section>
-  <section class="card" id="rep"><h2>Tracking replay</h2>
-    <p class="lead">Every player the TV camera showed, seen from above, twice per second. The spotlight is the part of the pitch on screen; nobody in the dark is tracked. Close-ups and replays are skipped. Press play!</p>
-    <canvas id="rc"></canvas>
+  <div class="hero" id="m-top">
+    <div class="scoreboard"><div class="comp">${esc(d.competition)} · ${esc(d.venue)} · ${esc(d.date)}</div>
+      <div class="row"><span class="team h" style="background:${col.home};color:${textOn(col.home)}">${esc(nm.home)}</span><span class="num">${d.score.home} – ${d.score.away}</span>
+      <span class="team a" style="background:${col.away};color:${textOn(col.away)}">${esc(nm.away)}</span></div><div class="events">${ev.join(" · ") || "No goals"}</div></div>
+    ${statBars(d, col)}
+  </div>
+  <section class="card"><h2><span class="ico">💡</span>Key insights</h2><p class="lead">Worded automatically from the measurements on this page.</p>
+    <div class="insights">${d.findings.map((f) => `<div class="insight"><span class="ico">${insightIcon(f)}</span><span>${esc(f)}</span></div>`).join("")}</div></section>
+  <section class="card" id="rep"><h2><span class="ico">🎬</span>Tracking replay</h2>
+    <p class="lead">Every player the TV camera showed, seen from above, twice per second. The spotlight is the part of the pitch on screen; nobody in the dark is tracked. Close-ups and replays are skipped. Tap the pitch to play.</p>
+    <canvas id="rc" tabindex="0" aria-label="Top-down tracking replay. Space to play or pause, arrow keys to step."></canvas>
     <div class="controls"><button id="rplay">▶ Play</button><span class="clock" id="rclock">0:00</span>
-      <input type="range" id="rslider" min="0" value="0">
+      <div class="track"><input type="range" id="rslider" min="0" value="0" aria-label="Replay position"><div id="rmarks"></div></div>
       <span class="seg" id="rspeed"><button data-s="1" title="real time">🐢 1×</button><button data-s="4" class="on">🚶 4×</button><button data-s="15">🏃 15×</button><button data-s="60">🚀 60×</button></span></div>
     <div class="controls"><span class="note">Jump to:</span><span class="jump" id="rjump"></span>
-      <label class="tog"><input type="checkbox" id="rtrail" checked> trails</label><label class="tog"><input type="checkbox" id="rview" checked> spotlight on what the camera saw</label></div>
+      <label class="tog"><input type="checkbox" id="rtrail" checked> trails</label><label class="tog"><input type="checkbox" id="rview" checked> spotlight</label>
+      <span class="kbd"><kbd>Space</kbd> play/pause · <kbd>←</kbd><kbd>→</kbd> step</span></div>
     <div class="legend"><span><i style="background:${col.home}"></i>${esc(nm.home)} →</span><span><i style="background:${col.away}"></i>${esc(nm.away)} ←</span>
       <span><i style="background:${REF}"></i>referees</span><span><i style="background:#fff;box-shadow:0 0 8px 3px rgba(255,240,170,.9)"></i>where the camera pointed (it follows the ball)</span></div>
     <p class="foot" id="rnote">Loading tracking data…</p></section>
-  <section class="card"><h2>Who was on top</h2><p class="lead">Bars up: play in ${esc(nm.away)}'s third (${esc(nm.home)} attacking). Bars down: play in ${esc(nm.home)}'s third. Hover for each minute.</p>
+  <section class="card" id="mom-s"><h2><span class="ico">📈</span>Who was on top</h2><p class="lead">Bars up: play in ${esc(nm.away)}'s third (${esc(nm.home)} attacking). Bars down: play in ${esc(nm.home)}'s third. Hover or tap for each minute.</p>
     <div id="mom"></div><p class="foot">Share of live play in each attacking third per minute (3-minute smoothing). Minutes with mostly close-ups or replays are left blank.</p></section>
-  ${d.shots ? `<section class="card"><h2>Shots</h2><div id="shots"></div><p class="foot">Shots tagged by hand from the broadcast (this match only). Shots the broadcast did not show may be missing.</p></section>` : ""}
-  <section class="card"><h2>Territory</h2><p class="lead">Share of live play in each third (${esc(nm.home)} attacking →).</p><div id="terr"></div></section>
-  <section class="card"><h2>Where the action happened</h2><p class="lead">Where the camera pointed during live play (it follows the ball). Brighter means more time. ${esc(nm.home)} attack left to right.</p><div id="heat"></div></section>
-  <section class="card"><h2>How high each team defended</h2><p class="lead">Back of each team's block, in metres from its own goal (rolling 7 minutes). Hover to compare.</p><div id="line"></div>
-    <p class="foot">Back of the block = team centre minus half its length, both corrected for players off camera. Gaps mean too few frames.</p></section>
-  <section class="card"><h2>How the teams set up</h2><p class="lead">Each team's block (the area its 10 outfield players covered) and its average positions. Switch to see each team when attacking and when defending.</p>
+  ${d.shots ? `<section class="card" id="shots-s"><h2><span class="ico">🥅</span>Shots</h2><div id="shots"></div><p class="foot">Shots tagged by hand from the broadcast (this match only). Shots the broadcast did not show may be missing.</p></section>` : ""}
+  <section class="card" id="setup-s"><h2><span class="ico">🧩</span>How the teams set up</h2><p class="lead">Each team's block (the area its 10 outfield players covered) and its average positions. Switch to see each team when attacking and when defending.</p>
     <div class="controls"><span class="seg" id="pseg" style="flex-wrap:wrap"><button data-k="match" class="on">Whole match</button><button data-k="1">1st half</button><button data-k="2">2nd half</button>
-      <button data-k="h_att">⚔️ ${esc(T.home.short)} attacking</button><button data-k="a_att">⚔️ ${esc(T.away.short)} attacking</button></span></div>
+      <button data-k="h_att">⚔️ ${esc(T.home.short)} attacking</button><button data-k="a_att">⚔️ ${esc(T.away.short)} attacking</button><button data-k="anim">▶ Through the match</button></span></div>
     <div id="pos"></div><div id="shape" style="margin-top:12px"></div>
     <p class="foot">"Attacking" = play in the opponent's half, "defending" = play in the team's own half, judged from where the TV camera pointed (more than 5 m from halfway). Not possession, which is not tracked. Block = median length × width around the team's median centre; positions = places in the team shape, not named players (shaded: 95% uncertainty). Both corrected for players off camera (tested on complete tracking: length within ~2 m, positions median error 3.3 m). The block's centre is not corrected and leans about 4 m towards the play, so in the attacking and defending views blocks sit a little closer to the ball than they really were. Goalkeepers not shown.</p></section>
-  <section class="card"><h2>Key moments</h2><p class="lead">Goals, red cards, broadcast replays/graphics, and each time play went into a penalty box.</p><div id="tl"></div></section>
-  <section class="card"><h2>Data behind this match</h2><div class="tiles">
+  <section class="card" id="heat-s"><h2><span class="ico">🔥</span>Where the play was</h2><p class="lead">Where the camera pointed during live play (it follows the ball). Hotter means more time. ${esc(nm.home)} attack left to right.</p>
+    <div class="controls"><span class="seg" id="hseg"><button data-k="match" class="on">Whole match</button><button data-k="swipe">↔ Swipe halves</button><button data-k="time">▶ Time-lapse</button></span></div>
+    <div id="heat"></div><div id="hctl"></div><h3 style="margin:16px 0 4px;font-size:16px">By third</h3><div id="terr"></div></section>
+  <section class="card" id="flow-s"><h2><span class="ico">🌊</span>Flow of play</h2><p class="lead">Each streak drifts the way play usually moved in that part of the pitch: <b style="color:${INK.home}">towards ${esc(nm.away)}'s goal</b> or <b style="color:${INK.away}">towards ${esc(nm.home)}'s goal</b>.</p>
+    <div class="controls"><span class="seg" id="fseg"><button data-k="match" class="on">Whole match</button><button data-k="1">1st half</button><button data-k="2">2nd half</button></span></div>
+    <canvas id="flowc" style="border-radius:18px;background:#3aa35c;aspect-ratio:104/76" aria-label="Animated flow of play"></canvas>
+    <p class="foot">Average movement of the camera's aim point (it follows the ball) in each of 13 × 8 zones, from consecutive live frames; zones with fewer than 15 movements are left still. It shows the usual direction of play, not individual passes.</p></section>
+  <section class="card" id="line-s"><h2><span class="ico">🛡️</span>How high each team defended</h2><p class="lead">Back of each team's block, in metres from its own goal (rolling 7 minutes). Hover to compare.</p><div id="line"></div>
+    <p class="foot">Back of the block = team centre minus half its length, both corrected for players off camera. Gaps mean too few frames.</p></section>
+  <section class="card" id="tl-s"><h2><span class="ico">⏱️</span>Key moments</h2><p class="lead">Goals, red cards, broadcast replays/graphics, and each time play went into a penalty box.</p><div id="tl"></div>
+    <div class="controls" style="margin-top:14px"><h3 style="margin:0;font-size:16px;flex:1">🏁 Race to the box</h3><button id="raceb">▶ Replay race</button></div>
+    <p class="lead">Running count of times play went into the opponent's box.</p><div id="race"></div></section>
+  <section class="card" id="data-s"><h2><span class="ico">📊</span>Data behind this match</h2><div class="tiles">
     <div class="tile"><div class="k">Frames analysed (2 per second)</div><div class="v">${d.coverage.match_frames.toLocaleString()}</div></div>
     <div class="tile"><div class="k">Camera matched to the pitch</div><div class="v">${pct(d.coverage.calibrated_share)}</div></div>
     <div class="tile"><div class="k">Live play in wide view</div><div class="v">${pct(d.coverage.live_share)} <small>${d.coverage.live_frames.toLocaleString()} frames</small></div></div>
   </div><p class="foot">The rest is close-ups, replays, graphics or views the software could not match to the pitch.</p></section>`;
+  sectionNav(d);
   momentum(d, nm, col);
   if (d.shots) shots(d, nm, col);
   territory(d, nm, col);
@@ -140,8 +208,17 @@ function renderMatch(d) {
   positions(d, nm, col, "match");
   $("#pseg").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
     $("#pseg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
-    positions(d, nm, col, b.dataset.k);
+    if (shapeAnim) { cancelAnimationFrame(shapeAnim); shapeAnim = null; }
+    if (b.dataset.k === "anim") shapeThroughMatch(d, nm, col); else positions(d, nm, col, b.dataset.k);
   }));
+  const segWire = (id, fn) => $(id).querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); fn(b.dataset.k);
+  }));
+  segWire("#hseg", (k) => heatmap(d, nm, col, k));
+  segWire("#fseg", (k) => flow(d, nm, col, k));
+  flow(d, nm, col);
+  race(d, nm, col);
+  growOnView();
   timeline(d, nm, col);
   bindTips($("#match"));
   replay(d, nm, col);
@@ -160,7 +237,7 @@ function momentum(d, nm, col) {
   for (const [m, v] of d.momentum) {
     const h = Math.abs(v) * 110, up = v >= 0, who = up ? "home" : "away";
     const t = `Minute ${m}: ${v === 0 ? "even" : `play mostly in ${esc(nm[up ? "away" : "home"])}'s third (${esc(nm[who])} attacking)`}`;
-    s += `<rect x="${minX(m) - 4.3}" y="${up ? c - h : c}" width="8.6" height="${Math.max(h, 0.5)}" fill="${col[who]}" data-tip="${t}"/>`;
+    s += `<rect class="gb" style="transform-origin:${up ? "50% 100%" : "50% 0%"};transition-delay:${m * 9}ms" x="${minX(m) - 4.3}" y="${up ? c - h : c}" width="8.6" height="${Math.max(h, 0.5)}" fill="${col[who]}" data-tip="${t}"/>`;
   }
   for (const g of d.goals) {
     const y = g.team === "home" ? 28 : H - 48;
@@ -206,23 +283,180 @@ function territory(d, nm, col) {
   }).join("") + `<div class="note" style="display:flex;justify-content:space-between;margin-left:80px"><span>← ${esc(nm.home)}'s third</span><span>${esc(nm.away)}'s third →</span></div>`;
 }
 
-function heatmap(d, nm, col) {
-  const [L, W] = d.pitch, { nx, ny, v } = d.heatmap, dx = L / nx, dy = W / ny;
-  const stops = [[0, [255, 255, 178]], [0.35, [254, 204, 92]], [0.6, [253, 141, 60]], [0.8, [240, 59, 32]], [1, [189, 0, 38]]];
-  const mag = (x) => {
-    for (let i = 1; i < stops.length; i++) if (x <= stops[i][0]) {
-      const [a, ca] = stops[i - 1], [b, cb] = stops[i], f = (x - a) / (b - a);
-      return `rgb(${ca.map((c, k) => Math.round(c + f * (cb[k] - c))).join(",")})`;
-    }
-    return "rgb(189,0,38)";
-  };
-  let s = `<svg class="chart" ${pitchBox(L, W)}><defs><filter id="hb" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.1"/></filter>
-    <clipPath id="hc"><rect x="${-L / 2}" y="${-W / 2}" width="${L}" height="${W}"/></clipPath></defs>${pitchSVG(L, W, false)}<g opacity=".88" filter="url(#hb)" clip-path="url(#hc)">`;
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const x = v[j * nx + i];
-    if (x >= 0.06) s += `<rect x="${-L / 2 + i * dx}" y="${-(-W / 2 + (j + 1) * dy)}" width="${dx + 0.05}" height="${dy + 0.05}" fill="${mag(x)}"/>`;
+const HSTOPS = [[0, [255, 255, 178]], [0.35, [254, 204, 92]], [0.6, [253, 141, 60]], [0.8, [240, 59, 32]], [1, [189, 0, 38]]];
+function heatCol(x) {
+  for (let i = 1; i < HSTOPS.length; i++) if (x <= HSTOPS[i][0]) {
+    const [a, ca] = HSTOPS[i - 1], [b, cb] = HSTOPS[i], f = (x - a) / (b - a);
+    return `rgb(${ca.map((c, k) => Math.round(c + f * (cb[k] - c))).join(",")})`;
   }
-  $("#heat").innerHTML = s + `</g>${pitchSVG(L, W, false, false, true)}${attackArrow(L, W, nm.home, col.home)}</svg>`;
+  return "rgb(189,0,38)";
+}
+function heatRects(L, W, h) {
+  const dx = L / h.nx, dy = W / h.ny;
+  let s = "";
+  for (let j = 0; j < h.ny; j++) for (let i = 0; i < h.nx; i++) {
+    const x = h.v[j * h.nx + i];
+    if (x >= 0.06) s += `<rect x="${-L / 2 + i * dx}" y="${-(-W / 2 + (j + 1) * dy)}" width="${dx + 0.05}" height="${dy + 0.05}" fill="${heatCol(x)}"/>`;
+  }
+  return s;
+}
+let heatTimer = null;
+function heatmap(d, nm, col, mode = "match") {
+  const [L, W] = d.pitch;
+  clearInterval(heatTimer);
+  const defs = `<defs><filter id="hb" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.1"/></filter>
+    <clipPath id="hc"><rect x="${-L / 2}" y="${-W / 2}" width="${L}" height="${W}"/></clipPath>
+    <clipPath id="hsw"><rect id="hswr" x="0" y="${-W / 2 - 4}" width="${L / 2 + 4}" height="${W + 8}"/></clipPath></defs>`;
+  const layer = (h, extra = "") => `<g opacity=".88" filter="url(#hb)" clip-path="url(#hc)" ${extra}>${heatRects(L, W, h)}</g>`;
+  const top = `${pitchSVG(L, W, false, true, true)}${attackArrow(L, W, nm.home, col.home)}`;
+  const box = $("#heat");
+  if (mode === "match") {
+    box.innerHTML = `<svg class="chart" ${pitchBox(L, W)}>${defs}${pitchSVG(L, W, false)}${layer(d.heatmap)}${top}</svg>`;
+    $("#hctl").innerHTML = "";
+  } else if (mode === "swipe") {
+    box.innerHTML = `<svg class="chart" ${pitchBox(L, W)}>${defs}${pitchSVG(L, W, false)}${layer(d.heat_halves["1"])}
+      <g clip-path="url(#hsw)">${pitchSVG(L, W, false)}${layer(d.heat_halves["2"])}</g>
+      <line id="hswl" x1="0" x2="0" y1="${-W / 2 - 3}" y2="${W / 2 + 3}" stroke="#fff" stroke-width=".7"/>
+      <text x="${-L / 2 + 1}" y="${-W / 2 - 1}" font-size="2.6" font-weight="800" fill="#fff">◀ 1st half</text>
+      <text x="${L / 2 - 1}" y="${-W / 2 - 1}" font-size="2.6" font-weight="800" fill="#fff" text-anchor="end">2nd half ▶</text>${top}</svg>`;
+    $("#hctl").innerHTML = `<input type="range" id="hsws" min="0" max="100" value="50" aria-label="Swipe between halves" style="width:100%">`;
+    const set = () => { const x = -L / 2 + (L * $("#hsws").value) / 100; $("#hswr").setAttribute("x", x); $("#hswr").setAttribute("width", L / 2 + 4 - x);
+      $("#hswl").setAttribute("x1", x); $("#hswl").setAttribute("x2", x); };
+    $("#hsws").oninput = set; set();
+  } else {
+    const T = d.heat_time;
+    let k = 0;
+    const show = () => {
+      const h = T[k];
+      box.innerHTML = `<svg class="chart" ${pitchBox(L, W)}>${defs}${pitchSVG(L, W, false)}${layer(h)}${top}
+        <text x="0" y="${-W / 2 - 1}" font-size="3" font-weight="800" fill="#fff" text-anchor="middle">⏱ minutes ${h.from}–${h.to}</text></svg>`;
+      $("#hcl").textContent = `${h.from}–${h.to}′`;
+      $("#hbar").style.width = `${(100 * (k + 1)) / T.length}%`;
+    };
+    $("#hctl").innerHTML = `<div class="controls"><button id="hplay">❚❚ Pause</button><span class="clock" id="hcl"></span>
+      <div style="flex:1;height:8px;background:var(--soft);border-radius:99px;overflow:hidden"><div id="hbar" style="height:100%;background:var(--green);width:0"></div></div></div>`;
+    let on = true;
+    const step = () => { show(); k = (k + 1) % T.length; };
+    step();
+    heatTimer = setInterval(() => on && step(), 900);
+    $("#hplay").onclick = () => { on = !on; $("#hplay").textContent = on ? "❚❚ Pause" : "▶ Play"; };
+  }
+}
+
+// ---------- flow of play (particles following the average camera movement per zone)
+let flowStop = null;
+function flow(d, nm, col, key = "match") {
+  if (flowStop) flowStop();
+  const [L, W] = d.pitch, { nx, ny } = d.flow, cells = d.flow.cells[key];
+  const cv = $("#flowc"), ctx = cv.getContext("2d"), PAD = 4;
+  const w = cv.clientWidth || 800, dpr = devicePixelRatio || 1, sc = w / (L + 2 * PAD), h = (W + 2 * PAD) * sc;
+  cv.width = w * dpr; cv.height = h * dpr; cv.style.height = h + "px"; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const trail = document.createElement("canvas"); trail.width = cv.width; trail.height = cv.height;
+  const tc = trail.getContext("2d"); tc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const X = (x) => (x + L / 2 + PAD) * sc, Y = (y) => (W / 2 + PAD - y) * sc;
+  const vmax = Math.max(...cells.map((c) => Math.hypot(c[0], c[1]))) || 1;
+  const field = (x, y) => {                                           // bilinear interpolation of the zone vectors
+    const fx = ((x + L / 2) / L) * nx - 0.5, fy = ((y + W / 2) / W) * ny - 0.5;
+    const i0 = Math.max(0, Math.min(nx - 1, Math.floor(fx))), j0 = Math.max(0, Math.min(ny - 1, Math.floor(fy)));
+    const i1 = Math.min(nx - 1, i0 + 1), j1 = Math.min(ny - 1, j0 + 1), u = Math.max(0, Math.min(1, fx - i0)), v = Math.max(0, Math.min(1, fy - j0));
+    const g = (i, j) => cells[j * nx + i];
+    const mix = (k) => (1 - u) * (1 - v) * g(i0, j0)[k] + u * (1 - v) * g(i1, j0)[k] + (1 - u) * v * g(i0, j1)[k] + u * v * g(i1, j1)[k];
+    return [mix(0) / vmax, mix(1) / vmax];
+  };
+  const bg = new Image();
+  bg.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" ${pitchBox(L, W)}>${pitchSVG(L, W)}</svg>`);
+  const N = RM ? 0 : Math.round(700 * (w / 1000) + 200);
+  const rnd = () => [(Math.random() - 0.5) * L, (Math.random() - 0.5) * W, 40 + Math.random() * 80];
+  const P = Array.from({ length: N }, rnd);
+  let raf = null, visible = true;
+  const tick = () => {
+    tc.save(); tc.globalCompositeOperation = "destination-out"; tc.fillStyle = "rgba(0,0,0,0.07)"; tc.fillRect(0, 0, w, h); tc.restore();
+    tc.lineWidth = Math.max(1.2, sc * 0.25); tc.lineCap = "round";
+    for (const p of P) {
+      const [u, v] = field(p[0], p[1]), sp = Math.hypot(u, v);
+      const nx2 = p[0] + u * 0.9, ny2 = p[1] + v * 0.9;
+      if (sp > 0.04) {
+        tc.strokeStyle = u >= 0 ? col.home : col.away; tc.globalAlpha = Math.min(1, 0.35 + sp);
+        tc.beginPath(); tc.moveTo(X(p[0]), Y(p[1])); tc.lineTo(X(nx2), Y(ny2)); tc.stroke();
+      }
+      p[0] = nx2; p[1] = ny2; p[2]--;
+      if (p[2] <= 0 || sp < 0.02 || Math.abs(p[0]) > L / 2 || Math.abs(p[1]) > W / 2) Object.assign(p, rnd());
+    }
+    tc.globalAlpha = 1;
+    ctx.clearRect(0, 0, w, h); if (bg.complete) ctx.drawImage(bg, 0, 0, w, h); ctx.drawImage(trail, 0, 0, w, h);
+    if (visible) raf = requestAnimationFrame(tick);
+  };
+  const drawArrows = () => {                                          // reduced motion: static arrows per zone
+    ctx.drawImage(bg, 0, 0, w, h);
+    cells.forEach((c, k) => {
+      const i = k % nx, j = Math.floor(k / nx), x = -L / 2 + (i + 0.5) * (L / nx), y = -W / 2 + (j + 0.5) * (W / ny);
+      const u = c[0] / vmax, v = c[1] / vmax; if (Math.hypot(u, v) < 0.05) return;
+      ctx.strokeStyle = u >= 0 ? col.home : col.away; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(X(x - 3 * u), Y(y - 3 * v)); ctx.lineTo(X(x + 3 * u), Y(y + 3 * v)); ctx.stroke();
+    });
+  };
+  bg.onload = () => (RM ? drawArrows() : (raf = requestAnimationFrame(tick)));
+  const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible && !RM && bg.complete) { cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); } });
+  io.observe(cv);
+  flowStop = () => { cancelAnimationFrame(raf); io.disconnect(); };
+}
+
+// ---------- box entries race (cumulative, gganimate-style)
+function race(d, nm, col) {
+  const X = (m) => 50 + (m / 97) * 900, maxN = Math.max(d.box_entries.home.length, d.box_entries.away.length, 1);
+  const Y = (n) => 190 - (n / maxN) * 170;
+  const path = (t) => { let n = 0, p = `M ${X(0)} ${Y(0)}`; for (const m of [...d.box_entries[t]].sort((a, b) => a - b)) { p += ` H ${X(m)} V ${Y(++n)}`; } return p + ` H ${X(95)}`; };
+  let s = `<svg class="chart" viewBox="0 0 1000 220"><defs><clipPath id="rcp"><rect id="rcr" x="0" y="0" width="${X(95)}" height="220"/></clipPath></defs>`;
+  s += `<line x1="50" x2="950" y1="190" y2="190" stroke="${GRID}"/><g clip-path="url(#rcp)">`;
+  for (const t of ["home", "away"]) s += `<path d="${path(t)}" fill="none" stroke="${col[t]}" stroke-width="5" stroke-linejoin="round"/>`;
+  s += `</g>`;
+  for (const t of ["home", "away"]) s += `<text id="rl-${t}" x="${X(95) + 6}" y="${Y(d.box_entries[t].length) + 5}" fill="${INK[t]}" font-size="15" font-weight="800">${esc(d.teams[t].short)} ${d.box_entries[t].length}</text>`;
+  s += [0, 15, 30, 45, 60, 75, 90].map((m) => `<text x="${X(m)}" y="210" fill="${MUTED}" font-size="12" text-anchor="middle">${m}′</text>`).join("");
+  $("#race").innerHTML = s + `<text id="rmin" x="60" y="30" fill="${TEXT}" font-size="22" font-weight="800" font-family="Fredoka, sans-serif"></text></svg>`;
+  const run = () => {
+    if (RM) return;
+    const t0 = performance.now(), dur = 4500;
+    const f = (now) => {
+      const u = Math.min(1, (now - t0) / dur), m = u * 95;
+      $("#rcr").setAttribute("width", X(m));
+      for (const t of ["home", "away"]) {
+        const n = d.box_entries[t].filter((x) => x <= m).length;
+        const el = $(`#rl-${t}`); el.setAttribute("x", X(m) + 6); el.setAttribute("y", Y(n) + 5); el.textContent = `${d.teams[t].short} ${n}`;
+      }
+      $("#rmin").textContent = u < 1 ? `${Math.round(m)}′` : "";
+      if (u < 1) requestAnimationFrame(f);
+    };
+    requestAnimationFrame(f);
+  };
+  $("#raceb").onclick = run;
+  const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { run(); io.disconnect(); } }, { threshold: 0.5 });
+  io.observe($("#race"));
+}
+
+// ---------- team blocks breathing through the match (15-minute periods, tweened)
+let shapeAnim = null;
+function shapeThroughMatch(d, nm, col) {
+  if (shapeAnim) { cancelAnimationFrame(shapeAnim); shapeAnim = null; }
+  const [L, W] = d.pitch, P = d.blocks_15.filter((r) => r.home && r.away);
+  const seg = 1600, t0 = performance.now();
+  const lerp = (a, b, u) => a + (b - a) * u, ease = (u) => u * u * (3 - 2 * u);
+  const frame = (now) => {
+    const e = Math.max(0, (now - t0) / seg), k = Math.min(Math.floor(e), P.length - 1), u = ease(Math.min(1, Math.max(0, (e - k) * 1.6)));
+    const A = P[Math.max(0, k - 1)], B = P[k];
+    let s = `<svg class="chart" ${pitchBox(L, W)}>${pitchSVG(L, W)}`;
+    for (const t of ["away", "home"]) {
+      const a = A[t], b = B[t], g = (q) => lerp(a[q], b[q], k === 0 ? 1 : u);
+      const cx = g("cx"), cy = g("cy"), ln = g("length"), wd = g("width");
+      s += `<rect x="${cx - ln / 2}" y="${-(cy + wd / 2)}" width="${ln}" height="${wd}" rx="2" fill="${col[t]}" fill-opacity=".3" stroke="${col[t]}" stroke-width=".6"/>
+        <circle cx="${cx}" cy="${-cy}" r="1.6" fill="${col[t]}" stroke="#fff" stroke-width=".4"/>
+        <text x="${cx}" y="${t === "home" ? -(cy + wd / 2) - 1.2 : -(cy - wd / 2) + 3.2}" font-size="2.3" font-weight="800" fill="#fff" text-anchor="middle">${esc(d.teams[t].short)} ${Math.round(ln)}×${Math.round(wd)} m</text>`;
+    }
+    s += `<text x="0" y="${-W / 2 - 1}" font-size="3.2" font-weight="800" fill="#fff" text-anchor="middle">⏱ ${B.label}</text>`;
+    $("#pos").innerHTML = s + attackArrow(L, W, nm.home, col.home) + "</svg>";
+    $("#shape").innerHTML = `<div class="note">Team blocks every 15 minutes (median, corrected for players off camera). The dot is each team's centre.</div>`;
+    if (e < P.length + 0.6) shapeAnim = requestAnimationFrame(frame); else shapeAnim = null;
+  };
+  shapeAnim = requestAnimationFrame(frame);
 }
 
 function lines(d, nm, col) {
@@ -372,7 +606,7 @@ async function replay(d, nm, col) {
     }
     list.sort((a, b) => b[2] - a[2]).forEach(([t, x, y]) => token(X(x), Y(y), t === 2 ? r * 0.8 : r, colour[t]));
     const ax = smooth ? f.a[0] + u * (g.a[0] - f.a[0]) : f.a[0], ay = smooth ? f.a[1] + u * (g.a[1] - f.a[1]) : f.a[1];
-    const pulse = 1 + 0.25 * Math.sin((now || performance.now()) / 180);
+    const pulse = RM ? 1 : 1 + 0.25 * Math.sin((now || performance.now()) / 180);
     const gl = ctx.createRadialGradient(X(ax), Y(ay), 0, X(ax), Y(ay), r * 2.6 * pulse);
     gl.addColorStop(0, "rgba(255,245,190,0.9)"); gl.addColorStop(1, "rgba(255,245,190,0)");
     ctx.beginPath(); ctx.arc(X(ax), Y(ay), r * 2.6 * pulse, 0, 2 * Math.PI); ctx.fillStyle = gl; ctx.fill();
@@ -380,7 +614,7 @@ async function replay(d, nm, col) {
     ctx.lineWidth = 1.2; ctx.strokeStyle = "#222"; ctx.stroke();
     const goal = goalAt.find((x) => f.c >= x.c - 5 && f.c <= x.c + 25);       // goal pop-up
     if (goal) {
-      const tt = (now || performance.now()) / 1000, bounce = 1 + 0.06 * Math.sin(tt * 8), fs = Math.max(22, w / 16) * bounce;
+      const tt = (now || performance.now()) / 1000, bounce = RM ? 1 : 1 + 0.06 * Math.sin(tt * 8), fs = Math.max(22, w / 16) * bounce;
       ctx.save(); ctx.translate(w / 2, h * 0.2); ctx.rotate(-0.05);
       ctx.font = `800 ${fs}px Fredoka, "Trebuchet MS", sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       const txt = `GOAL! ${d.teams[goal.g.team].name} ${goal.g.minute}′`, tw = ctx.measureText(txt).width;
@@ -389,6 +623,17 @@ async function replay(d, nm, col) {
       ctx.lineWidth = 4; ctx.strokeStyle = "#fff"; ctx.stroke();
       ctx.fillStyle = textOn(colour[goal.g.team === "home" ? 0 : 1]); ctx.fillText(txt, 0, 2); ctx.restore();
     }
+    const sc0 = { home: 0, away: 0 };                                       // live score overlay
+    goalAt.forEach((x) => { if (f.c >= x.c) sc0[x.g.team]++; });
+    const lab = `${d.teams.home.short} ${sc0.home}–${sc0.away} ${d.teams.away.short}  ·  ${f.h === 1 ? "1st" : "2nd"} half  ·  ${mmss(f.c)}`;
+    ctx.font = `700 ${Math.max(12, w / 60)}px Nunito, sans-serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    const lw = ctx.measureText(lab).width, bh = Math.max(22, w / 34);
+    ctx.fillStyle = "rgba(31,42,55,0.82)"; ctx.beginPath(); ctx.roundRect(12, 10, lw + 22, bh, bh / 2); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.fillText(lab, 23, 10 + bh / 2);
+    const nIn = A.size, nt = `${nIn} in view`;
+    const nw = ctx.measureText(nt).width;
+    ctx.fillStyle = "rgba(31,42,55,0.65)"; ctx.beginPath(); ctx.roundRect(w - nw - 34, h - bh - 10, nw + 22, bh, bh / 2); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.fillText(nt, w - nw - 23, h - 10 - bh / 2);
     $("#rclock").textContent = mmss(f.c);
     slider.value = i;
   }
@@ -415,6 +660,17 @@ async function replay(d, nm, col) {
     ...d.goals.map((g) => [`Goal ${d.teams[g.team].short} ${g.minute}′`, (g.minute - 1) * 60 - 40, null])];
   $("#rjump").innerHTML = jumps.map((j, n) => `<button data-n="${n}">${esc(j[0])}</button>`).join("");
   $("#rjump").querySelectorAll("button").forEach((b) => (b.onclick = () => { const j = jumps[+b.dataset.n]; go(j[1], j[2]); }));
+  $("#rmarks").innerHTML = goalAt.map((x) => {
+    const j = F.findIndex((f) => f.c >= x.c - 30);
+    return j < 0 ? "" : `<span class="gm" data-j="${j}" style="left:${(100 * j) / (N - 1)}%" title="Goal ${esc(d.teams[x.g.team].short)} ${x.g.minute}′">⚽</span>`;
+  }).join("");
+  $("#rmarks").querySelectorAll(".gm").forEach((g) => (g.onclick = () => { k = +g.dataset.j; draw(); }));
+  cv.onclick = () => setPlay(!playing);
+  cv.onkeydown = (e) => {
+    if (e.key === " ") { e.preventDefault(); setPlay(!playing); }
+    else if (e.key === "ArrowRight") { k = Math.min(N - 1, Math.floor(k) + 10); draw(); }
+    else if (e.key === "ArrowLeft") { k = Math.max(0, Math.floor(k) - 10); draw(); }
+  };
   addEventListener("resize", resize);
   replayStop = () => { setPlay(false); removeEventListener("resize", resize); };
   resize();

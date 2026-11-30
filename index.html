@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>UPL Match Analysis</title>
+<meta name="author" content="Charles Gava">
 <meta name="description" content="Match analysis of three Uganda Premier League games, built automatically from the TV broadcast: momentum, territory, defensive lines, average positions and a top-down tracking replay.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -11,17 +12,23 @@
 </head>
 <body>
 <header class="site"><div class="wrap">
-  <div><h1><span>⚽</span>UPL Match Analysis</h1><div class="sub">Uganda Premier League 2026/27 · built automatically from the TV broadcast</div></div>
-  <nav><a href="#matches">Matches</a><a href="#about">How it was made</a></nav>
+  <div><h1><span>⚽</span>UPL Match Analysis</h1>
+    <div class="sub">Uganda Premier League 2026/27 · built automatically from the TV broadcast</div>
+    <div class="byline">by <b>Charles Gava</b></div></div>
+  <nav><a href="#compare-s">Compare</a><a href="#about">How it was made</a></nav>
 </div></header>
 
+<div class="sticky"><div class="wrap">
+  <div id="matches" class="pills" role="tablist" aria-label="Choose a match"></div>
+  <nav id="secnav" class="chips" aria-label="Sections"></nav>
+</div></div>
+
 <main class="wrap">
-  <div id="matches" class="cards"></div>
-  <section class="card"><h2>Three matches at a glance</h2>
-    <p class="lead">The same measurements for every match. Home team listed first.</p>
+  <div id="match"></div>
+  <section class="card" id="compare-s"><h2>🆚 Compare the three matches</h2>
+    <p class="lead">The same measurements for every match. Home team first.</p>
     <div class="scroll"><table class="cmp" id="compare"></table></div>
   </section>
-  <div id="match"></div>
 
   <section class="card about" id="about">
     <h2>How it was made</h2>
@@ -56,10 +63,12 @@
       <li><b>Goals timed to about ±10 s</b> from the score graphic; scorers are not identified.</li>
     </ul>
     <h3>Credits</h3>
-    <p>Footage: Uganda Premier League TV broadcasts. This site shows only data derived from them: no video, no images of people, no names. Validation data: Metrica Sports sample tracking data. Software: RT-DETR, PnLCalib, Apple Vision, Python. Built November 2026.</p>
+    <p><b>Created by Charles Gava</b>: concept, analysis, software and this site.</p>
+    <p>Footage: Uganda Premier League TV broadcasts. This site shows only data derived from them: no video, no images of people, no player names. Validation data: Metrica Sports sample tracking data. Software: RT-DETR, PnLCalib, Apple Vision, Python. Built November 2026.</p>
   </section>
 </main>
-<footer class="wrap">Research prototype. Everything above was measured from TV footage by software and carries the uncertainties listed under "How it was made".</footer>
+<footer class="wrap"><div class="credit">⚽ Created by <b>Charles Gava</b> · 2026</div>
+  Research prototype. Everything above was measured from TV footage by software and carries the uncertainties listed under "How it was made".</footer>
 <div id="tip"></div>
 <script src="app.js"></script>
 </body>
