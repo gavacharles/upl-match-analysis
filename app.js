@@ -416,8 +416,8 @@ function race(d, nm, col) {
   const run = () => {
     if (RM) return;
     const t0 = performance.now(), dur = 4500;
-    const f = (now) => {
-      const u = Math.min(1, (now - t0) / dur), m = u * 95;
+    const f = () => {
+      const u = Math.min(1, (performance.now() - t0) / dur), m = u * 95;
       $("#rcr").setAttribute("width", X(m));
       for (const t of ["home", "away"]) {
         const n = d.box_entries[t].filter((x) => x <= m).length;
@@ -440,8 +440,8 @@ function shapeThroughMatch(d, nm, col) {
   const [L, W] = d.pitch, P = d.blocks_15.filter((r) => r.home && r.away);
   const seg = 1600, t0 = performance.now();
   const lerp = (a, b, u) => a + (b - a) * u, ease = (u) => u * u * (3 - 2 * u);
-  const frame = (now) => {
-    const e = Math.max(0, (now - t0) / seg), k = Math.min(Math.floor(e), P.length - 1), u = ease(Math.min(1, Math.max(0, (e - k) * 1.6)));
+  const frame = () => {
+    const now = performance.now(), e = Math.max(0, (now - t0) / seg), k = Math.min(Math.floor(e), P.length - 1), u = ease(Math.min(1, Math.max(0, (e - k) * 1.6)));
     const A = P[Math.max(0, k - 1)], B = P[k];
     let s = `<svg class="chart" ${pitchBox(L, W)}>${pitchSVG(L, W)}`;
     for (const t of ["away", "home"]) {
