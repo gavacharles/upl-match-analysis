@@ -136,3 +136,6 @@ footer .credit { font-size: 15px; color: var(--text); margin-bottom: 6px; }
   .scoreboard .team { font-size: 15px; padding: 6px 10px; border-radius: 12px; }
   .scoreboard .num { font-size: 24px; padding: 2px 12px; }
 }
+
+.buildups { background: #eaf7ee; border-radius: 14px; padding: 8px 10px; }
+.buildups .bu { background: #fff; border-width: 2px; font-weight: 800; }

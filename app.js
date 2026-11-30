@@ -168,6 +168,8 @@ function renderMatch(d) {
     <div class="controls"><button id="rplay">▶ Play</button><span class="clock" id="rclock">0:00</span>
       <div class="track"><input type="range" id="rslider" min="0" value="0" aria-label="Replay position"><div id="rmarks"></div></div>
       <span class="seg" id="rspeed"><button data-s="1" title="real time">🐢 1×</button><button data-s="4" class="on">🚶 4×</button><button data-s="15">🏃 15×</button><button data-s="60">🚀 60×</button></span></div>
+    ${d.goal_moves && d.goal_moves.length ? `<div class="controls buildups"><span class="note">🎥 How the goals came about:</span><span class="jump" id="rbuild">${d.goal_moves.map((g, n) =>
+      `<button data-n="${n}" class="bu" style="border-color:${col[g.team]}">⚽ ${esc(T[g.team].short)} ${g.minute}′ build-up</button>`).join("")}</span></div>` : ""}
     <div class="controls"><span class="note">Jump to:</span><span class="jump" id="rjump"></span>
       <label class="tog"><input type="checkbox" id="rtrail" checked> trails</label><label class="tog"><input type="checkbox" id="rview" checked> spotlight</label>
       <span class="kbd"><kbd>Space</kbd> play/pause · <kbd>←</kbd><kbd>→</kbd> step</span></div>
@@ -562,6 +564,7 @@ async function replay(d, nm, col) {
   const players = (f) => { const o = new Map(), p = f.p; for (let i = 0; i < p.length; i += 4) o.set(p[i + 1], [p[i], p[i + 2], p[i + 3]]); return o; };
 
   const goalAt = d.goals.map((g) => { const [mm, ss] = (g.clock || `${g.minute - 1}:00`).split(":").map(Number); return { c: mm * 60 + ss, g }; });
+  let build = null;                                                   // {start, end, team, minute} while watching a build-up
   function token(x, y, r, c) {
     ctx.beginPath(); ctx.ellipse(x + r * 0.25, y + r * 0.55, r * 0.95, r * 0.5, 0, 0, 2 * Math.PI);
     ctx.fillStyle = "rgba(0,0,0,0.28)"; ctx.fill();                                     // shadow on the grass
@@ -599,12 +602,35 @@ async function replay(d, nm, col) {
         ctx.globalAlpha = 1;
       }
     }
+    if (build && i >= build.start && i <= build.end + 1) {             // route of the move (camera aim ~ ball)
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.beginPath();
+      for (let j = build.start; j <= Math.min(i, build.end); j++) (j === build.start ? ctx.moveTo : ctx.lineTo).call(ctx, X(F[j].a[0]), Y(F[j].a[1]));
+      ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = Math.max(6, sc * 1.4); ctx.stroke();
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = Math.max(2.5, sc * 0.45); ctx.setLineDash([sc * 1.2, sc * 0.9]); ctx.stroke(); ctx.setLineDash([]);
+      for (let j = build.start; j <= Math.min(i, build.end); j += 10) {   // a dot every 5 seconds
+        ctx.beginPath(); ctx.arc(X(F[j].a[0]), Y(F[j].a[1]), Math.max(3, sc * 0.5), 0, 2 * Math.PI); ctx.fillStyle = "#fff"; ctx.fill();
+      }
+      const s0 = F[build.start];
+      ctx.font = `800 ${Math.max(12, w / 70)}px Nunito, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+      ctx.fillStyle = "#ffffff"; ctx.fillText("▶ move starts", X(s0.a[0]), Y(s0.a[1]) - sc * 1.5);
+      const left = Math.max(0, F[build.end].c - f.c);
+      ctx.textAlign = "right"; ctx.textBaseline = "top"; ctx.font = `800 ${Math.max(14, w / 45)}px Fredoka, sans-serif`;
+      ctx.fillStyle = "#fff"; ctx.fillText(i >= build.end ? "⚽ GOAL" : `−0:${String(Math.round(left)).padStart(2, "0")} to the goal`, w - 16, 14);
+      if (i >= build.end) {
+        const e = F[build.end];
+        ctx.beginPath(); ctx.arc(X(e.a[0]), Y(e.a[1]), sc * 3, 0, 2 * Math.PI); ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.stroke();
+        ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.font = `800 ${Math.max(12, w / 70)}px Nunito, sans-serif`;
+        ctx.fillText("camera cuts away: goal", X(e.a[0]) - (e.a[0] > 0 ? sc * 8 : -sc * 8), Y(e.a[1]) + sc * 3.4);
+      }
+    }
     const r = Math.max(5, 1.05 * sc), list = [];
     for (const [id, [t, x, y]] of A) {
       const q = B.get(id);
       list.push([t, q ? x + u * (q[1] - x) : x, q ? y + u * (q[2] - y) : y]);
     }
-    list.sort((a, b) => b[2] - a[2]).forEach(([t, x, y]) => token(X(x), Y(y), t === 2 ? r * 0.8 : r, colour[t]));
+    const att = build ? (build.team === "home" ? 0 : 1) : -1;
+    list.sort((a, b) => b[2] - a[2]).forEach(([t, x, y]) => token(X(x), Y(y), t === 2 ? r * 0.8 : att < 0 || t === att ? r * (att < 0 ? 1 : 1.15) : r * 0.85, colour[t]));
     const ax = smooth ? f.a[0] + u * (g.a[0] - f.a[0]) : f.a[0], ay = smooth ? f.a[1] + u * (g.a[1] - f.a[1]) : f.a[1];
     const pulse = RM ? 1 : 1 + 0.25 * Math.sin((now || performance.now()) / 180);
     const gl = ctx.createRadialGradient(X(ax), Y(ay), 0, X(ax), Y(ay), r * 2.6 * pulse);
@@ -641,6 +667,7 @@ async function replay(d, nm, col) {
     if (!playing) return;
     if (last != null) {
       k += ((ts - last) / 1000) * rep.fps * speed;
+      if (build && k >= build.end) { k = build.end; setPlay(false); }
       if (k >= N - 1) { k = N - 1; setPlay(false); }
     }
     last = ts; draw(ts); raf = requestAnimationFrame(tick);
@@ -650,12 +677,22 @@ async function replay(d, nm, col) {
     if (p) raf = requestAnimationFrame(tick); else cancelAnimationFrame(raf);
   }
   $("#rplay").onclick = () => setPlay(!playing);
-  slider.oninput = () => { k = +slider.value; draw(); };
+  slider.oninput = () => { k = +slider.value; if (build && (k < build.start || k > build.end)) build = null; draw(); };
   $("#rspeed").querySelectorAll("button").forEach((b) => (b.onclick = () => {
     speed = +b.dataset.s; $("#rspeed").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
   }));
   $("#rtrail").onchange = draw; $("#rview").onchange = draw;
-  const go = (c, h) => { const j = F.findIndex((f) => f.c >= c && (!h || f.h === h)); if (j >= 0) { k = j; draw(); } };
+  const go = (c, h) => { build = null; const j = F.findIndex((f) => f.c >= c && (!h || f.h === h)); if (j >= 0) { k = j; draw(); } };
+  document.querySelectorAll("#rbuild .bu").forEach((b) => (b.onclick = () => {
+    const g = d.goal_moves[+b.dataset.n];
+    build = g; k = g.start; speed = 1;
+    $("#rspeed").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.s === "1"));
+    $("#rnote").textContent = g.seconds < 10
+      ? `Only ${g.seconds} s of live wide play before this goal: the broadcast showed little of the move.`
+      : `The ${g.seconds} s of live play before the goal, at real speed. The white route is where the camera pointed (it follows the ball), with a dot every 5 s.`;
+    cv.scrollIntoView({ behavior: RM ? "auto" : "smooth", block: "center" });
+    draw(); setPlay(true);
+  }));
   const jumps = [["Kick-off", 0, 1], ["2nd half", 45 * 60, 2],
     ...d.goals.map((g) => [`Goal ${d.teams[g.team].short} ${g.minute}′`, (g.minute - 1) * 60 - 40, null])];
   $("#rjump").innerHTML = jumps.map((j, n) => `<button data-n="${n}">${esc(j[0])}</button>`).join("");
