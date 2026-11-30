@@ -78,6 +78,7 @@ async function init() {
     row("Play into the opponent's box", (m) => both(m, m.box_entries.home, m.box_entries.away)) +
     row("Back of the block, m from own goal", (m) => both(m, m.line.home, m.line.away)) +
     row("Live play seen in wide view", (m) => pct(m.coverage.live_share));
+  getJSON("data/cross.json").then((cx) => { if (cx.length) gallery(cx, "#crossgal", null); }).catch(() => {});
   const id = location.hash.slice(1);
   select(matches.some((m) => m.id === id) ? id : "fb-upl-vip-bul", false);
 }
@@ -86,6 +87,7 @@ let replayStop = null;
 async function select(id, scroll) {
   if (replayStop) replayStop();
   if (flowStop) flowStop();
+  if (galIO) galIO.disconnect();
   clearInterval(heatTimer);
   if (shapeAnim) { cancelAnimationFrame(shapeAnim); shapeAnim = null; }
   history.replaceState(null, "", "#" + id);
@@ -137,7 +139,7 @@ function growOnView() {
 let spy = null;
 function sectionNav(d) {
   const secs = [["m-top", "Overview"], ["rep", "Replay"], ["mom-s", "Momentum"], ...(d.shots ? [["shots-s", "Shots"]] : []),
-    ["setup-s", "Set-up"], ["heat-s", "Where play was"], ["flow-s", "Flow"], ["line-s", "Defensive line"], ["tl-s", "Key moments"], ["data-s", "Data"]];
+    ["setup-s", "Set-up"], ["heat-s", "Where play was"], ["flow-s", "Flow"], ["line-s", "Defensive line"], ["gal-s", "Animations"], ["tl-s", "Key moments"], ["data-s", "Data"]];
   $("#secnav").innerHTML = secs.map(([id, lab]) => `<a href="#${id}" data-s="${id}">${lab}</a>`).join("");
   $("#secnav").querySelectorAll("a").forEach((a) => a.addEventListener("click", (e) => {
     e.preventDefault(); document.getElementById(a.dataset.s).scrollIntoView({ behavior: RM ? "auto" : "smooth" });
@@ -196,6 +198,9 @@ function renderMatch(d) {
   <section class="card" id="tl-s"><h2><span class="ico">⏱️</span>Key moments</h2><p class="lead">Goals, red cards, broadcast replays/graphics, and each time play went into a penalty box.</p><div id="tl"></div>
     <div class="controls" style="margin-top:14px"><h3 style="margin:0;font-size:16px;flex:1">🏁 Race to the box</h3><button id="raceb">▶ Replay race</button></div>
     <p class="lead">Running count of times play went into the opponent's box.</p><div id="race"></div></section>
+  ${d.gallery && d.gallery.length ? `<section class="card" id="gal-s"><h2><span class="ico">🎞️</span>Animations & graphics</h2>
+    <p class="lead">Every animation made for this match. They play as you scroll; tap one to watch it large or download the MP4.</p>
+    <div class="controls"><span class="seg" id="gseg" style="flex-wrap:wrap"></span></div><div class="gallery" id="gal"></div></section>` : ""}
   <section class="card" id="data-s"><h2><span class="ico">📊</span>Data behind this match</h2><div class="tiles">
     <div class="tile"><div class="k">Frames analysed (2 per second)</div><div class="v">${d.coverage.match_frames.toLocaleString()}</div></div>
     <div class="tile"><div class="k">Camera matched to the pitch</div><div class="v">${pct(d.coverage.calibrated_share)}</div></div>
@@ -220,6 +225,7 @@ function renderMatch(d) {
   segWire("#fseg", (k) => flow(d, nm, col, k));
   flow(d, nm, col);
   race(d, nm, col);
+  if (d.gallery && d.gallery.length) gallery(d.gallery, "#gal", "#gseg");
   growOnView();
   timeline(d, nm, col);
   bindTips($("#match"));
@@ -345,10 +351,57 @@ function heatmap(d, nm, col, mode = "match") {
   }
 }
 
+// ---------- gallery of animations and graphics (lazy videos that play in view, lightbox, download)
+let galIO = null;
+function card(it) {
+  const media = it.type === "video"
+    ? `<video muted loop playsinline preload="none" poster="${it.poster}" data-src="${it.src}"></video>`
+    : `<img loading="lazy" src="${it.src}" alt="${esc(it.title)}">`;
+  return `<figure class="gcard" data-group="${esc(it.group || "")}" tabindex="0">${media}
+    <figcaption><b>${esc(it.title)}</b><span>${esc(it.caption)}</span>
+    ${it.type === "video" ? `<a class="dl" href="${it.src}" download onclick="event.stopPropagation()">⬇ MP4</a>` : `<a class="dl" href="${it.src}" download onclick="event.stopPropagation()">⬇ Image</a>`}</figcaption></figure>`;
+}
+function gallery(items, gridSel, segSel) {
+  const groups = ["All", ...new Set(items.map((x) => x.group).filter(Boolean))];
+  if (segSel) {
+    $(segSel).innerHTML = groups.map((g, k) => `<button data-g="${esc(g)}" class="${k ? "" : "on"}">${esc(g)}</button>`).join("");
+    $(segSel).querySelectorAll("button").forEach((b) => (b.onclick = () => {
+      $(segSel).querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      $(gridSel).querySelectorAll(".gcard").forEach((c) => (c.style.display = b.dataset.g === "All" || c.dataset.group === b.dataset.g ? "" : "none"));
+    }));
+  }
+  $(gridSel).innerHTML = items.map(card).join("");
+  if (galIO) galIO.disconnect();
+  galIO = new IntersectionObserver((es) => es.forEach((e) => {
+    const v = e.target.querySelector("video");
+    if (!v) return;
+    if (e.isIntersecting && !RM) { if (!v.src) v.src = v.dataset.src; v.play().catch(() => {}); } else v.pause();
+  }), { threshold: 0.5 });
+  $(gridSel).querySelectorAll(".gcard").forEach((c, k) => {
+    galIO.observe(c);
+    const open = () => lightbox(items[k]);
+    c.addEventListener("click", open);
+    c.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+  });
+}
+function lightbox(it) {
+  const box = document.createElement("div");
+  box.className = "lightbox";
+  box.innerHTML = `<div class="lb-in">${it.type === "video" ? `<video src="${it.src}" controls autoplay loop playsinline muted></video>` : `<img src="${it.src}" alt="${esc(it.title)}">`}
+    <div class="lb-cap"><b>${esc(it.title)}</b> ${esc(it.caption)} <a href="${it.src}" download>Download</a></div>
+    <button class="lb-x" aria-label="Close">✕</button></div>`;
+  const close = () => { box.remove(); document.removeEventListener("keydown", esc_); };
+  const esc_ = (e) => { if (e.key === "Escape") close(); };
+  box.addEventListener("click", (e) => { if (e.target === box || e.target.classList.contains("lb-x")) close(); });
+  document.addEventListener("keydown", esc_);
+  document.body.appendChild(box);
+}
+
 // ---------- flow of play (particles following the average camera movement per zone)
 let flowStop = null;
 function flow(d, nm, col, key = "match") {
   if (flowStop) flowStop();
+  if (galIO) galIO.disconnect();
   const [L, W] = d.pitch, { nx, ny } = d.flow, cells = d.flow.cells[key];
   const cv = $("#flowc"), ctx = cv.getContext("2d"), PAD = 4;
   const w = cv.clientWidth || 800, dpr = devicePixelRatio || 1, sc = w / (L + 2 * PAD), h = (W + 2 * PAD) * sc;
