@@ -117,16 +117,15 @@ function renderMatch(d) {
   <section class="card"><h2>Who was on top</h2><p class="lead">Bars up: play in ${esc(nm.away)}'s third (${esc(nm.home)} attacking). Bars down: play in ${esc(nm.home)}'s third. Hover for each minute.</p>
     <div id="mom"></div><p class="foot">Share of live play in each attacking third per minute (3-minute smoothing). Minutes with mostly close-ups or replays are left blank.</p></section>
   ${d.shots ? `<section class="card"><h2>Shots</h2><div id="shots"></div><p class="foot">Shots tagged by hand from the broadcast (this match only). Shots the broadcast did not show may be missing.</p></section>` : ""}
-  <div class="grid2">
-    <section class="card"><h2>Territory</h2><p class="lead">Share of live play in each third (${esc(nm.home)} attacking →).</p><div id="terr"></div></section>
-    <section class="card"><h2>Team shape</h2><p class="lead">Median length and width of the 10 outfield players, corrected for players off camera.</p><div id="shape"></div></section>
-  </div>
+  <section class="card"><h2>Territory</h2><p class="lead">Share of live play in each third (${esc(nm.home)} attacking →).</p><div id="terr"></div></section>
   <section class="card"><h2>Where the action happened</h2><p class="lead">Where the camera pointed during live play (it follows the ball). Brighter means more time. ${esc(nm.home)} attack left to right.</p><div id="heat"></div></section>
   <section class="card"><h2>How high each team defended</h2><p class="lead">Back of each team's block, in metres from its own goal (rolling 7 minutes). Hover to compare.</p><div id="line"></div>
     <p class="foot">Back of the block = team centre minus half its length, both corrected for players off camera. Gaps mean too few frames.</p></section>
-  <section class="card"><h2>Average positions</h2><p class="lead">One dot per position in each team's outfield shape; shaded areas show the 95% uncertainty. Positions in the shape, not named players.</p>
-    <div class="controls"><span class="seg" id="pseg"><button data-k="match" class="on">Whole match</button><button data-k="1">1st half</button><button data-k="2">2nd half</button></span></div><div id="pos"></div>
-    <p class="foot">Players off camera are placed using the team's shape. Tested on complete tracking: median error 3.3 m. Goalkeepers not shown.</p></section>
+  <section class="card"><h2>How the teams set up</h2><p class="lead">Each team's block (the area its 10 outfield players covered) and its average positions. Switch to see each team when attacking and when defending.</p>
+    <div class="controls"><span class="seg" id="pseg" style="flex-wrap:wrap"><button data-k="match" class="on">Whole match</button><button data-k="1">1st half</button><button data-k="2">2nd half</button>
+      <button data-k="h_att">⚔️ ${esc(T.home.short)} attacking</button><button data-k="a_att">⚔️ ${esc(T.away.short)} attacking</button></span></div>
+    <div id="pos"></div><div id="shape" style="margin-top:12px"></div>
+    <p class="foot">"Attacking" = play in the opponent's half, "defending" = play in the team's own half, judged from where the TV camera pointed (more than 5 m from halfway). Not possession, which is not tracked. Block = median length × width around the team's median centre; positions = places in the team shape, not named players (shaded: 95% uncertainty). Both corrected for players off camera (tested on complete tracking: length within ~2 m, positions median error 3.3 m). The block's centre is not corrected and leans about 4 m towards the play, so in the attacking and defending views blocks sit a little closer to the ball than they really were. Goalkeepers not shown.</p></section>
   <section class="card"><h2>Key moments</h2><p class="lead">Goals, red cards, broadcast replays/graphics, and each time play went into a penalty box.</p><div id="tl"></div></section>
   <section class="card"><h2>Data behind this match</h2><div class="tiles">
     <div class="tile"><div class="k">Frames analysed (2 per second)</div><div class="v">${d.coverage.match_frames.toLocaleString()}</div></div>
@@ -136,7 +135,6 @@ function renderMatch(d) {
   momentum(d, nm, col);
   if (d.shots) shots(d, nm, col);
   territory(d, nm, col);
-  shape(d, nm, col);
   heatmap(d, nm, col);
   lines(d, nm, col);
   positions(d, nm, col, "match");
@@ -208,15 +206,6 @@ function territory(d, nm, col) {
   }).join("") + `<div class="note" style="display:flex;justify-content:space-between;margin-left:80px"><span>← ${esc(nm.home)}'s third</span><span>${esc(nm.away)}'s third →</span></div>`;
 }
 
-function shape(d, nm, col) {
-  let h = '<div class="tiles" style="grid-template-columns:1fr 1fr">';
-  for (const t of ["home", "away"]) for (const half of [1, 2]) {
-    const s = d.shape[`${t}_${half}`];
-    if (s) h += `<div class="tile"><div class="k" style="color:${INK[t]}">${esc(nm[t])} · ${half === 1 ? "1st" : "2nd"} half</div><div class="v">${s.length_m} <small>m long</small></div><div class="v">${s.width_m} <small>m wide</small></div></div>`;
-  }
-  $("#shape").innerHTML = h + '</div><p class="foot">Corrected values tend to be about 1–2 m too small (tested on complete tracking).</p>';
-}
-
 function heatmap(d, nm, col) {
   const [L, W] = d.pitch, { nx, ny, v } = d.heatmap, dx = L / nx, dy = W / ny;
   const stops = [[0, [255, 255, 178]], [0.35, [254, 204, 92]], [0.6, [253, 141, 60]], [0.8, [240, 59, 32]], [1, [189, 0, 38]]];
@@ -266,23 +255,40 @@ function lines(d, nm, col) {
 
 function positions(d, nm, col, key) {
   const [L, W] = d.pitch;
+  const pick = (t) => key === "h_att" ? (t === "home" ? "att" : "def") : key === "a_att" ? (t === "home" ? "def" : "att") : key;
+  const role = (t) => ({ att: "attacking", def: "defending" }[pick(t)] || "");
   let s = `<svg class="chart" ${pitchBox(L, W)}>${pitchSVG(L, W)}`;
-  for (const t of ["home", "away"]) {
-    const p = d.positions[t][key], sgn = t === "home" ? 1 : -1;
-    const deep = Math.min(...p.pos.map(([x]) => sgn * x));
-    const bx = sgn * deep;
-    s += `<line x1="${bx}" x2="${bx}" y1="${-W / 2}" y2="${W / 2}" stroke="${col[t]}" stroke-width=".3" stroke-dasharray="1 1" opacity=".8"/>`;
-    s += `<text x="${bx - sgn * 0.8}" y="${-W / 2 - 0.8}" font-size="2.2" font-weight="700" fill="#ffffff" text-anchor="${t === "home" ? "end" : "start"}">${esc(d.teams[t].short)} deepest: ${(deep + L / 2).toFixed(0)} m from goal</text>`;
+  const order = key === "a_att" ? ["home", "away"] : ["away", "home"];          // attacking team drawn on top
+  for (const t of order) {
+    const b = d.blocks[t][pick(t)];
+    if (b) s += `<rect x="${b.cx - b.length / 2}" y="${-(b.cy + b.width / 2)}" width="${b.length}" height="${b.width}" rx="2"
+      fill="${col[t]}" fill-opacity=".2" stroke="${col[t]}" stroke-width=".5" stroke-dasharray="1.6 1"
+      data-tip="${esc(nm[t])} ${role(t)} block: ${b.length} m long, ${b.width} m wide"/>`;
+  }
+  for (const t of order) {
+    const p = d.positions[t][pick(t)];
+    if (!p) continue;
     p.pos.forEach(([x, y], i) => {
-      const [a, b, ang] = p.ellipse[i];
-      s += `<ellipse cx="${x}" cy="${-y}" rx="${a}" ry="${b}" transform="rotate(${-ang} ${x} ${-y})" fill="${col[t]}" opacity=".22"/>`;
+      const [a, bb, ang] = p.ellipse[i];
+      s += `<ellipse cx="${x}" cy="${-y}" rx="${a}" ry="${bb}" transform="rotate(${-ang} ${x} ${-y})" fill="${col[t]}" opacity=".25"/>`;
     });
+    const sgn = t === "home" ? 1 : -1;
     p.pos.forEach(([x, y], i) => {
       const fromGoal = (sgn * x + L / 2).toFixed(0), unc = Math.max(...p.ellipse[i].slice(0, 2)).toFixed(0);
-      s += `<circle cx="${x}" cy="${-y}" r="1.8" fill="${col[t]}" stroke="#ffffff" stroke-width=".45" data-tip="${esc(nm[t])}: ${fromGoal} m from own goal (±${unc} m)"/>`;
+      s += `<circle cx="${x}" cy="${-y}" r="1.8" fill="${col[t]}" stroke="#ffffff" stroke-width=".45" data-tip="${esc(nm[t])}${role(t) ? " (" + role(t) + ")" : ""}: ${fromGoal} m from own goal (±${unc} m)"/>`;
     });
   }
   $("#pos").innerHTML = s + attackArrow(L, W, nm.home, col.home) + "</svg>";
+  let h = '<div class="tiles" style="grid-template-columns:1fr 1fr">';
+  for (const t of ["home", "away"]) {
+    const b = d.blocks[t][pick(t)], sgn = t === "home" ? 1 : -1;
+    if (!b) continue;
+    const back = sgn * b.cx - b.length / 2 + L / 2;
+    h += `<div class="tile"><div class="k" style="color:${INK[t]}">${esc(nm[t])}${role(t) ? " · " + role(t) : ""}</div>
+      <div class="v">${b.length} <small>m long</small> &nbsp;${b.width} <small>m wide</small></div>
+      <div class="note">back of the block ${back.toFixed(0)} m from own goal · ${b.frames.toLocaleString()} frames</div></div>`;
+  }
+  $("#shape").innerHTML = h + "</div>";
   bindTips($("#pos"));
 }
 
