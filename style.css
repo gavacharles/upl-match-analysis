@@ -157,3 +157,12 @@ footer .credit { font-size: 15px; color: var(--text); margin-bottom: 6px; }
 .lb-cap a { color: #fbca0c; margin-left: 8px; }
 .lb-x { position: absolute; top: -12px; right: -6px; background: #fbca0c; color: #0a0a0b; border: 0; border-radius: 50%; width: 36px; height: 36px;
   font-size: 16px; font-weight: 800; cursor: pointer; }
+
+/* ---- FAQ (2026-12-14) ---- */
+.faq details { border-top: 1px solid var(--line); padding: 10px 2px; }
+.faq details:last-of-type { border-bottom: 1px solid var(--line); }
+.faq summary { cursor: pointer; font-weight: 800; font-size: 16px; list-style: none; display: flex; justify-content: space-between; gap: 10px; }
+.faq summary::after { content: "+"; color: var(--green); font-size: 20px; line-height: 1; }
+.faq details[open] summary::after { content: "–"; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq details p { margin: 8px 0 2px; color: #33414f; font-size: 15px; }

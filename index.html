@@ -4,7 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>UPL Match Analysis</title>
-<meta name="author" content="Charles Gava">
+<meta name="author" content="Charles Gavamukulya">
+<meta property="og:type" content="website">
+<meta property="og:title" content="UPL Match Analysis">
+<meta property="og:description" content="Three Uganda Premier League matches, analysed automatically from the TV broadcast: tracking replays, goal build-ups, team shapes, momentum and heatmaps.">
+<meta property="og:url" content="https://gavacharles.github.io/upl-match-analysis/">
+<meta property="og:image" content="https://gavacharles.github.io/upl-match-analysis/cover.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="What can one TV camera tell us about Ugandan football? Vipers got into BUL's box 67 times, BUL 38. BUL won 1–0.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://gavacharles.github.io/upl-match-analysis/cover.png">
+
 <meta name="description" content="Match analysis of three Uganda Premier League games, built automatically from the TV broadcast: momentum, territory, defensive lines, average positions and a top-down tracking replay.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -14,8 +24,8 @@
 <header class="site"><div class="wrap">
   <div><h1><span>⚽</span>UPL Match Analysis</h1>
     <div class="sub">Uganda Premier League 2026/27 · built automatically from the TV broadcast</div>
-    <div class="byline">by <b>Charles Gava</b></div></div>
-  <nav><a href="#compare-s">Compare</a><a href="#about">How it was made</a></nav>
+    <div class="byline">by <b>Charles Gavamukulya</b></div></div>
+  <nav><a href="#compare-s">Compare</a><a href="#faq">Questions</a><a href="#about">How it was made</a></nav>
 </div></header>
 
 <div class="sticky"><div class="wrap">
@@ -29,6 +39,23 @@
     <p class="lead">The same measurements for every match. Home team first.</p>
     <div class="scroll"><table class="cmp" id="compare"></table></div>
     <h3 style="margin:18px 0 6px">Across the matches</h3><div class="gallery" id="crossgal"></div>
+  </section>
+
+  <section class="card faq" id="faq"><h2>❓ Questions people ask</h2>
+    <p class="lead">Short answers to the questions that come up most. More detail under "How it was made".</p>
+<details><summary>How accurate is it?</summary><p>Player positions: under 1 m on average (checked on held-out frames). Team colours: 36 of 36 right in a random check. Team length and width over a half: within ~2 m and ~1 m after correcting for players off camera.</p></details>
+<details><summary>Where&#x27;s the ball?</summary><p>Not tracked: in a wide TV shot the ball is a few pixels. But the camera operator follows the ball, so I use the point the camera aims at as &quot;where the play was&quot;. Close, but not exact, and I say so on every page.</p></details>
+<details><summary>Why no player names?</summary><p>I tried reading shirt numbers automatically. At broadcast quality it got 1 player in 28 right, so I left names out. Every dot is a position in the team&#x27;s shape, not a named player.</p></details>
+<details><summary>Is &#x27;attacking&#x27; possession?</summary><p>No. Possession isn&#x27;t tracked (no ball). &quot;Attacking&quot; means play was in the opponent&#x27;s half, judged from where the camera pointed. A team can be &quot;attacking&quot; by that measure without the ball.</p></details>
+<details><summary>Did you label anything by hand?</summary><p>The pipeline runs without manual labelling. I did two things by hand to check it: a 5-minute team-colour check on one match, and tagging the shots in Vipers v BUL (shots aren&#x27;t detected automatically yet).</p></details>
+<details><summary>What hardware?</summary><p>A laptop (Apple M4) and free, open-source software. No extra cameras, no GPS vests, no data company. About 4 hours of computer time per match, run overnight; nobody has to watch it.</p></details>
+<details><summary>Why only three matches?</summary><p>Three broadcasts were enough to build and check the method. Three matches describe those games, not Ugandan football. Next step: a full season, now that each match runs automatically.</p></details>
+<details><summary>Can it predict results?</summary><p>Not yet. Three matches can&#x27;t support predictions. One pattern looks worth testing: teams that score first drop their defensive line (both matches with goals). Prediction needs a full season plus automatic shot detection for xG.</p></details>
+<details><summary>Can I get this for my club?</summary><p>Possibly. It works from the broadcast footage a club already has. If you&#x27;re with a UPL club, the league or a broadcaster, send me a DM and let&#x27;s talk about which matches.</p></details>
+<details><summary>What about basketball?</summary><p>It came first and beat me: only a third of each broadcast usable, court lines invisible at one venue, a third of players missed in crowded moments. Parked, not dropped. I&#x27;ll go back with better player tracking.</p></details>
+<details><summary>Which matches?</summary><p>KCCA 3–0 Maroons (4 Nov, Lugogo), Vipers 0–1 BUL (18 Nov, Kitende) and Police 0–0 KCCA (20 Nov, Kira), all UPL 2026/27. Everything is on the interactive site.</p></details>
+<details><summary>Is the code/data open?</summary><p>The interactive site and the graphics are public. The broadcast video isn&#x27;t mine to share, so it stays private; only derived data is published: positions in metres, no video, no faces, no names.</p></details>
+<details><summary>Why is Police v KCCA thinner?</summary><p>At that match the camera picture could be matched to the pitch in only 36% of frames, against 60–64% at the other two. Fewer usable frames means less data, so I flag it on the site rather than hide it.</p></details>
   </section>
 
   <section class="card about" id="about">
@@ -64,11 +91,11 @@
       <li><b>Goals timed to about ±10 s</b> from the score graphic; scorers are not identified.</li>
     </ul>
     <h3>Credits</h3>
-    <p><b>Created by Charles Gava</b>: concept, analysis, software and this site.</p>
+    <p><b>Created by Charles Gavamukulya</b>: concept, analysis, software and this site. More of my work: <a href="https://gavacharles.github.io/">gavacharles.github.io</a>.</p>
     <p>Footage: Uganda Premier League TV broadcasts. This site shows only data derived from them: no video, no images of people, no player names. Validation data: Metrica Sports sample tracking data. Software: RT-DETR, PnLCalib, Apple Vision, Python. Built November 2026.</p>
   </section>
 </main>
-<footer class="wrap"><div class="credit">⚽ Created by <b>Charles Gava</b> · 2026</div>
+<footer class="wrap"><div class="credit">⚽ Created by <b>Charles Gavamukulya</b> · 2026 · <a href="https://gavacharles.github.io/">gavacharles.github.io</a></div>
   Research prototype. Everything above was measured from TV footage by software and carries the uncertainties listed under "How it was made".</footer>
 <div id="tip"></div>
 <script src="app.js"></script>
